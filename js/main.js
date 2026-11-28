@@ -1,7 +1,7 @@
 /* LAYERLAB 3D — site behaviour, no libraries or build tools.
    1. Edit STORE to set real contact, shipping and UPI details.
    2. Edit products.js for products. 3. Open index.html to preview. */
-(() => {
+(async () => {
   'use strict';
   const STORE = {
     whatsapp: '919282625821', // Country code + number, digits only.
@@ -11,12 +11,40 @@
     freeAbove: 999, // Strictly above ₹999; change to match your final policy.
     shippingFee: null // Set an actual rupee charge here; null = quote on WhatsApp.
   };
-  const PRODUCTS = window.PRODUCTS || [];
+  // The public browser key is intentionally public. Never use a secret key here.
+  // Local file preview retains the original sample catalogue; hosted pages read Supabase.
+  const CONFIG = {url:'https://wgpcitvixczgfwotncwu.supabase.co',key:'sb_publishable_vL3fOUGf-0Y5tPwKZC4Rwg_3NYUmjj5'};
+  let PRODUCTS = (window.PRODUCTS || []).map(p=>({...p,id:String(p.id)}));
+  let catalogueError = false;
+  if (location.protocol !== 'file:') {
+    const controller = new AbortController();
+    const timeout = setTimeout(()=>controller.abort(),8000);
+    try {
+      const fields='id,storefront_id,name,category,price,old,description,material,colour,dimensions,print_time,image_url,image_alt,featured,personalised,tag';
+      const res=await fetch(CONFIG.url+'/rest/v1/products?select='+fields+'&active=eq.true&order=storefront_id.asc.nullslast,id.asc&limit=1000',{headers:{apikey:CONFIG.key},signal:controller.signal,cache:'no-store'});
+      if(!res.ok)throw Error('Catalogue request failed: '+res.status);
+      const rows=await res.json();
+      if(!Array.isArray(rows))throw Error('Unexpected catalogue response');
+      PRODUCTS=rows.filter(p=>Number.isInteger(p.price)&&p.price>0).map(p=>({
+        id:String(p.storefront_id??p.id),name:p.name||'Product',category:p.category||'Other',price:p.price,
+        oldPrice:p.old>p.price?p.old:0,description:p.description||'',material:p.material||'Confirm with store',
+        dimensions:p.dimensions||'Confirm with store',printTime:p.print_time||'Confirm with store',
+        image:/^images\/[\w.-]+$/.test(p.image_url||'')||/^https:\/\//i.test(p.image_url||'')?p.image_url:'images/studio.svg',
+        alt:p.image_alt||p.name||'Product concept',featured:!!p.featured,personalised:!!p.personalised,tag:p.tag||'',
+        colors:String(p.colour||'').split(/[,/]/).map(c=>c.trim()).filter(Boolean).filter((c,i,a)=>a.indexOf(c)===i)
+      })).map(p=>({...p,colors:p.colors.length?p.colors:['Confirm colour']}));
+    } catch(e){
+      // Do not silently sell stale sample products if the real database is unavailable.
+      console.warn('LayerLab catalogue unavailable',e);PRODUCTS=[];catalogueError=true;
+    } finally {clearTimeout(timeout);}
+  }
+  if(catalogueError){const msg=document.createElement('div');msg.className='announcement';msg.setAttribute('role','alert');msg.textContent='Catalogue temporarily unavailable. Refresh or contact us on WhatsApp. Your saved bag will remain on this device.';document.querySelector('main')?.prepend(msg);}
+
   const $ = (s, root = document) => root.querySelector(s);
   const $$ = (s, root = document) => [...root.querySelectorAll(s)];
   const money = n => '₹' + Number(n).toLocaleString('en-IN', {maximumFractionDigits:2});
   const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  const productById = id => PRODUCTS.find(p => p.id === Number(id));
+  const productById = id => PRODUCTS.find(p => p.id === String(id));
   const whatsapp = message => `https://wa.me/${STORE.whatsapp}?text=${encodeURIComponent(message)}`;
   const colourHex = {Ivory:'#f0eadd',Sand:'#c6aa8e',Charcoal:'#353638',Sage:'#879781'};
   const CART_KEY = 'layerlab3d.cart.v1';
@@ -45,9 +73,9 @@
     } catch (_) { /* A malformed preview fragment is harmless. */ }
   }
   const stored = load(CART_KEY, []);
-  let cart = (Array.isArray(stored) ? stored : []).filter(x => x && productById(x.id) && Number.isInteger(x.qty) && x.qty > 0 && x.qty <= 99 && productById(x.id).colors.includes(x.color)).map(x => ({id:Number(x.id),qty:x.qty,color:x.color}));
+  let cart = (Array.isArray(stored) ? stored : []).filter(x => x && productById(x.id) && Number.isInteger(x.qty) && x.qty > 0 && x.qty <= 99 && productById(x.id).colors.includes(x.color)).map(x => ({id:String(x.id),qty:x.qty,color:x.color}));
   let saved = load('layerlab3d.wishlist.v1', []);
-  if (!Array.isArray(saved)) saved = [];
+  if (!Array.isArray(saved)) saved = []; else saved=saved.map(String);
   const count = () => cart.reduce((n, item) => n + item.qty, 0);
   const subtotal = () => cart.reduce((n,item) => n + productById(item.id).price * item.qty,0);
   function toast(message) {
@@ -59,7 +87,7 @@
     $$('.cart-count').forEach(el => el.textContent = count());
     const link = $('.bag-link'); if(link) link.setAttribute('aria-label', `Bag, ${count()} items`);
   }
-  function persist() { save(CART_KEY, cart); updateCount(); }
+  function persist() { if(!catalogueError) save(CART_KEY, cart); updateCount(); }
   function add(id, color, quantity = 1) {
     const p = productById(id); if (!p || !p.colors.includes(color)) return;
     const qty = Math.max(1, Math.min(99, Math.floor(Number(quantity) || 1)));
@@ -105,7 +133,7 @@
     return `<article class="product-card"><div class="product-visual"><a href="product.html?id=${p.id}" aria-label="View ${escape(p.name)}"><img src="${escape(p.image)}" alt="${escape(p.alt)}" loading="lazy" width="600" height="600"></a>${p.tag ? `<span class="product-tag">${escape(p.tag)}</span>` : ''}<button class="heart ${liked?'liked':''}" data-save="${p.id}" aria-label="${liked?'Remove from':'Add to'} wishlist: ${escape(p.name)}" aria-pressed="${liked}">${liked?'♥':'♡'}</button></div><div class="product-info"><p class="eyebrow">${escape(p.category)}</p><h3><a href="product.html?id=${p.id}">${escape(p.name)}</a></h3><div class="product-bottom"><span class="price">${money(p.price)} ${p.oldPrice?`<del>${money(p.oldPrice)}</del>`:''}</span><button class="quick-add" data-add="${p.id}" aria-label="Add ${escape(p.name)} to bag">+</button></div></div></article>`;
   }
   const featured = $('#featured-products');
-  if (featured) featured.innerHTML = PRODUCTS.filter(p => p.featured).slice(0,4).map(card).join('');
+  if (featured) {const picks=PRODUCTS.filter(p=>p.featured); featured.innerHTML=(picks.length?picks:PRODUCTS).slice(0,4).map(card).join('');}
   const grid = $('#shop-grid');
   let showSaved = false;
   function renderShop() {
@@ -132,7 +160,7 @@
     const addBtn = e.target.closest('[data-add]');
     if(addBtn) {const p=productById(addBtn.dataset.add); if(p) add(p.id,p.colors[0]);}
     const heart=e.target.closest('[data-save]');
-    if(heart) {const id=Number(heart.dataset.save); if(!productById(id))return; saved=saved.includes(id)?saved.filter(x=>x!==id):[...saved,id];save('layerlab3d.wishlist.v1',saved);const liked=saved.includes(id);heart.classList.toggle('liked',liked);heart.textContent=liked?'♥':'♡';heart.setAttribute('aria-pressed',String(liked));heart.setAttribute('aria-label',`${liked?'Remove from':'Add to'} wishlist: ${productById(id).name}`);if(showSaved)renderShop();}
+    if(heart) {const id=String(heart.dataset.save); if(!productById(id))return; saved=saved.includes(id)?saved.filter(x=>x!==id):[...saved,id];save('layerlab3d.wishlist.v1',saved);const liked=saved.includes(id);heart.classList.toggle('liked',liked);heart.textContent=liked?'♥':'♡';heart.setAttribute('aria-pressed',String(liked));heart.setAttribute('aria-label',`${liked?'Remove from':'Add to'} wishlist: ${productById(id).name}`);if(showSaved)renderShop();}
     if(e.target.closest('#reset-filters')) {$('#search').value='';$('#category').value='all';$('#sort').value='featured';showSaved=false;$('#saved-filter').setAttribute('aria-pressed','false');renderShop();}
   });
 
