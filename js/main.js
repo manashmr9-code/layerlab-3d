@@ -6,8 +6,8 @@
   const STORE = {
     whatsapp: '919282625821', // Country code + number, digits only.
     email: 'manashmr999@gmail.com',
-    upiId: '', // Replace with your verified UPI ID, e.g. business@bank.
-    qrImage: '', // Example: 'images/upi-qr.png' (your real QR only).
+    upiId: 'raydebashish8@okicici', // Confirm ownership and business-use eligibility before going live.
+    qrImage: 'images/upi-qr.png', // Amount-free QR; enter the confirmed amount in the UPI app.
     freeAbove: 999, // Strictly above ₹999; change to match your final policy.
     shippingFee: null // Set an actual rupee charge here; null = quote on WhatsApp.
   };
@@ -170,6 +170,25 @@
     $('#subtotal').textContent=money(total); $('#shipping-cost').textContent=fee===null?'To be confirmed':fee===0?'Free':money(fee); $('#total').textContent=money(total+(fee??0))+(fee===null?' + shipping':'');
     $('#shipping-message').textContent=method==='pickup'?'Local pickup in Guwahati — arrange timing on WhatsApp.':total>STORE.freeAbove?'Your order qualifies for free shipping.':`Free shipping on orders above ${money(STORE.freeAbove)}.`;
     const pickup=method==='pickup'; $('#address').required=!pickup; $('#pin').required=!pickup; $('#address-fields').hidden=pickup;
+    updatePayment();
+  }
+  // Generic UPI deep link: opens a compatible installed app, not a payment gateway.
+  function updatePayment(){
+    const isUpi=$('#payment').value.startsWith('UPI');
+    const fee=shipping($('#delivery').value), total=subtotal()+(fee??0);
+    const pay=$('#upi-pay'), ref=$('#upi-reference');
+    $('.upi-card').hidden=!isUpi;
+    $('#upi-reference-field').hidden=!isUpi;
+    ref.disabled=!isUpi;
+    $('#upi-amount').textContent=fee===null?'Estimated subtotal: '+money(subtotal())+' + shipping':'Estimated total: '+money(total);
+    pay.hidden=!STORE.upiId||!isUpi||!cart.length;
+    if(STORE.upiId){
+      const params=new URLSearchParams({pa:STORE.upiId,pn:'LayerLab 3D',cu:'INR'});
+      // Do not prefill an incomplete total when shipping has not been confirmed.
+      if(fee!==null&&total>0)params.set('am',total.toFixed(2));
+      pay.href='upi://pay?'+params.toString().replace(/\+/g,'%20');
+      $('#upi-status').textContent=(fee===null?'Shipping is not finalised. Enter only the amount confirmed on WhatsApp. ':'Verify the amount against your confirmed order. ')+'The QR has no fixed amount. Check the recipient name and UPI ID in your app. If the app does not open, copy the ID or scan the QR. Payment is verified manually.';
+    }
   }
   if(cartItems){
     renderCart();
@@ -179,12 +198,17 @@
     const upi=$('#upi-id'), qr=$('#upi-qr');
     upi.textContent=STORE.upiId||'UPI ID coming soon';
     if(STORE.qrImage && STORE.upiId){qr.src=STORE.qrImage;qr.hidden=false;$('#qr-placeholder').hidden=true;}
-    if(STORE.upiId){$('#upi-status').textContent='Confirm the total and UPI recipient with us before paying.';}
+    $('#payment').addEventListener('change',updatePayment);
+    const copy=$('#upi-copy'); copy.hidden=!STORE.upiId;
+    copy.addEventListener('click',async()=>{
+      try {await navigator.clipboard.writeText(STORE.upiId);toast('UPI ID copied.');}
+      catch (_) {toast('Select and copy the UPI ID shown above.');}
+    });
     $('#checkout-form').addEventListener('submit',e=>{
       e.preventDefault(); if(!cart.length)return;
       const data=new FormData(e.target), delivery=data.get('delivery'), fee=shipping(delivery);
       const lines=cart.map(item=>{const p=productById(item.id);return `• ${p.name} (${item.color}) × ${item.qty} — ${money(p.price*item.qty)}`;});
-      const message=['Hi LayerLab 3D! I would like to place an order.','',...lines,'',`Subtotal: ${money(subtotal())}`,`Shipping: ${fee===null?'Please confirm':money(fee)}`,`Total: ${money(subtotal()+(fee??0))}${fee===null?' + shipping':''}`,'',`Name: ${data.get('name').trim()}`,`Phone: ${data.get('phone').trim()}`,`Delivery: ${delivery==='pickup'?'Guwahati pickup':'Shipping'}`, ...(delivery==='pickup'?[]:[`Address: ${data.get('address').trim()}`,`PIN: ${data.get('pin').trim()}`]),`Payment preference: ${data.get('payment')}`,`Notes: ${data.get('notes').trim()||'None'}`,'Please confirm availability, shipping and the final amount before payment.'].join('\n');
+      const message=['Hi LayerLab 3D! I would like to place an order.','',...lines,'',`Subtotal: ${money(subtotal())}`,`Shipping: ${fee===null?'Please confirm':money(fee)}`,`Total: ${money(subtotal()+(fee??0))}${fee===null?' + shipping':''}`,'',`Name: ${data.get('name').trim()}`,`Phone: ${data.get('phone').trim()}`,`Delivery: ${delivery==='pickup'?'Guwahati pickup':'Shipping'}`, ...(delivery==='pickup'?[]:[`Address: ${data.get('address').trim()}`,`PIN: ${data.get('pin').trim()}`]),`Payment preference: ${data.get('payment')}`, ...(String(data.get('payment')).startsWith('UPI')?[`UPI reference: ${String(data.get('upiReference')||'').trim()||'Not provided'} (payment not verified)`]:[]),`Notes: ${data.get('notes').trim()||'None'}`,(String(data.get('payment')).startsWith('UPI')&&String(data.get('upiReference')||'').trim()?'Payment reference supplied for verification. Please match this to my existing order if applicable.':'Please confirm availability, shipping and the final amount before payment.')].join('\n');
       // A visible fallback link is also provided if the browser blocks new tabs.
       const link=$('#order-link');link.href=whatsapp(message);link.hidden=false;$('#order-status').textContent='Your message is ready. Send it in WhatsApp to request the order. Your bag stays saved.';
       window.open(link.href,'_blank','noopener,noreferrer');
