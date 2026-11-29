@@ -21,10 +21,176 @@ $('#reload').onclick=()=>task($('#reload'),async()=>{await refresh();notice('Dat
 for(const b of document.querySelectorAll('[data-tab]'))b.onclick=()=>{for(const x of document.querySelectorAll('[data-tab]')){x.setAttribute('aria-pressed',String(x===b));$('#'+x.dataset.tab).hidden=x!==b;}};
 function renderProducts(){const list=$('#product-list'),q=$('#search').value.toLowerCase();list.replaceChildren();for(const p of products.filter(p=>(p.name+' '+p.category).toLowerCase().includes(q))){const a=el('article');a.className='item';const h=el('div');h.className='product-head';const im=el('img');im.src=safeImage(p.image_url);im.alt=p.image_alt||p.name;im.onerror=()=>{im.onerror=null;im.src='images/studio.svg';};const d=el('div');d.append(el('strong',p.name),el('p',`${money(p.price)} · ${p.category} · ${p.active?'Published':'Hidden'} · ${p.stock_quantity==null?'Made to order':'Stock '+p.stock_quantity}`));h.append(im,d);const actions=el('div');actions.className='actions';actions.append(btn('Edit',()=>openProduct(p)),btn(p.active?'Unpublish':'Publish',()=>task(null,async()=>{await assertOwner();check(await db.from('products').update({active:!p.active}).eq('id',p.id).select('id').single());await refresh();notice('Publication status updated.');})),btn('Delete',()=>{if(confirm('Permanently delete '+p.name+'? Existing carts may lose this item. Unpublish is safer.'))task(null,async()=>{await assertOwner();check(await db.from('products').delete().eq('id',p.id).select('id').single());await refresh();notice('Product deleted.');});}));a.append(h,actions);list.append(a);}if(!list.children.length)list.append(el('p','No matching products.'));}
 $('#search').oninput=renderProducts;
-function openProduct(p){editProduct=p?.id||null;const f=$('#product-form');f.reset();$('#product-form-title').textContent=p?'Edit product':'Add product';for(const n of ['name','category','price','old','material','colour','dimensions','print_time','weight','layer_height','infill','stock_quantity','image_url','image_alt','tag','description'])f.elements[n].value=p?.[n]??'';for(const n of ['active','featured','personalised'])f.elements[n].checked=!!p?.[n];f.hidden=false;f.scrollIntoView({behavior:'smooth',block:'start'});}
-$('#new-product').onclick=()=>openProduct(null);$('#cancel-product').onclick=()=>{$('#product-form').hidden=true;};
-$('#product-form').onsubmit=e=>{e.preventDefault();const f=e.currentTarget,id=editProduct;task(f.querySelector('[type=submit]'),async()=>{await assertOwner();const d=new FormData(f),val=n=>String(d.get(n)||'').trim();const p={};for(const n of ['name','category','material','colour','dimensions','print_time','weight','layer_height','infill','image_url','image_alt','tag','description'])p[n]=val(n);if(!p.name||!p.category||!p.description)throw Error('Name, category and description are required.');p.price=Number(val('price'));p.old=val('old')?Number(val('old')):0;if(p.old&&p.old<=p.price)throw Error('Old price must exceed the current price.');p.stock_quantity=val('stock_quantity')?Number(val('stock_quantity')):null;for(const n of ['active','featured','personalised'])p[n]=f.elements[n].checked;const file=f.elements.photo.files[0];if(file){const types={'image/jpeg':'jpg','image/png':'png','image/webp':'webp'};if(!types[file.type]||file.size>5*1024*1024)throw Error('Choose a JPG, PNG or WebP no larger than 5 MB.');const path=crypto.randomUUID()+'.'+types[file.type];check(await db.storage.from('layerlab-product-images').upload(path,file,{contentType:file.type,upsert:false}));p.image_url=db.storage.from('layerlab-product-images').getPublicUrl(path).data.publicUrl;}if(p.image_url&&!/^images\/[\w.-]+$/.test(p.image_url)&&!/^https:\/\//i.test(p.image_url))throw Error('Use an HTTPS image URL or images/filename.');if(!p.image_url)p.image_url='images/studio.svg';if(id)check(await db.from('products').update(p).eq('id',id).select('id').single());else check(await db.from('products').insert({...p,id:crypto.randomUUID()}).select('id').single());f.hidden=true;await refresh();notice('Product saved. Refresh the public shop to see changes.');});};
-function renderOrders(){const list=$('#order-list');list.replaceChildren();for(const o of orders){const a=el('article');a.className='item';const d=el('div');d.append(el('strong',o.customer_name+' · '+money(o.subtotal+o.shipping)),el('p',`${o.customer_phone} · ${o.payment_method} · ${o.payment_status} · ${o.order_status}`),el('p',o.items_text),el('p',o.delivery_details),el('p','Reference: '+(o.payment_reference||'Not supplied')));a.append(d,btn('Edit order',()=>openOrder(o)));list.append(a);}if(!orders.length)list.append(el('p','No WhatsApp orders recorded yet.'));}
+
+const productForm = $('#product-form');
+
+for (const i of [2, 3]) {
+  const urlLabel = el('label', 'Image ' + i + ' URL (optional)');
+  const urlInput = el('input');
+  urlInput.name = 'image_url_' + i;
+  urlInput.maxLength = 2000;
+  urlLabel.append(urlInput);
+
+  const photoLabel = el('label', 'Upload image ' + i);
+  const photoInput = el('input');
+  photoInput.type = 'file';
+  photoInput.name = 'photo_' + i;
+  photoInput.accept = 'image/jpeg,image/png,image/webp';
+  photoLabel.append(photoInput);
+
+  productForm.querySelector('.fields').append(urlLabel, photoLabel);
+}
+
+function openProduct(p) {
+  editProduct = p?.id || null;
+  const f = $('#product-form');
+  f.reset();
+
+  $('#product-form-title').textContent =
+    p ? 'Edit product' : 'Add product';
+
+  const fields = [
+    'name', 'category', 'price', 'old', 'material',
+    'colour', 'dimensions', 'print_time', 'weight',
+    'layer_height', 'infill', 'stock_quantity',
+    'image_url', 'image_alt', 'tag', 'description'
+  ];
+
+  for (const n of fields) {
+    f.elements[n].value = p?.[n] ?? '';
+  }
+
+  const extras = Array.isArray(p?.images)
+    ? p.images.filter(url => url !== p.image_url)
+    : [];
+
+  f.elements.image_url_2.value = extras[0] || '';
+  f.elements.image_url_3.value = extras[1] || '';
+
+  for (const n of ['active', 'featured', 'personalised']) {
+    f.elements[n].checked = !!p?.[n];
+  }
+
+  f.hidden = false;
+  f.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+$('#new-product').onclick = () => openProduct(null);
+
+$('#cancel-product').onclick = () => {
+  $('#product-form').hidden = true;
+};
+
+async function uploadProductPhoto(file) {
+  const types = {
+    'image/jpeg': 'jpg',
+    'image/png': 'png',
+    'image/webp': 'webp'
+  };
+
+  if (!types[file.type] || file.size > 5 * 1024 * 1024) {
+    throw Error('Choose JPG, PNG or WebP under 5 MB.');
+  }
+
+  const path = crypto.randomUUID() + '.' + types[file.type];
+  const bucket = db.storage.from('layerlab-product-images');
+
+  check(await bucket.upload(path, file, {
+    contentType: file.type,
+    upsert: false
+  }));
+
+  return bucket.getPublicUrl(path).data.publicUrl;
+}
+
+$('#product-form').onsubmit = e => {
+  e.preventDefault();
+
+  const f = e.currentTarget;
+  const id = editProduct;
+
+  task(f.querySelector('[type=submit]'), async () => {
+    await assertOwner();
+
+    const d = new FormData(f);
+    const val = n => String(d.get(n) || '').trim();
+    const p = {};
+
+    const fields = [
+      'name', 'category', 'material', 'colour',
+      'dimensions', 'print_time', 'weight',
+      'layer_height', 'infill', 'image_url',
+      'image_alt', 'tag', 'description'
+    ];
+
+    for (const n of fields) p[n] = val(n);
+
+    if (!p.name || !p.category || !p.description) {
+      throw Error('Name, category and description are required.');
+    }
+
+    p.price = Number(val('price'));
+    p.old = val('old') ? Number(val('old')) : 0;
+
+    if (p.old && p.old <= p.price) {
+      throw Error('Old price must exceed current price.');
+    }
+
+    p.stock_quantity = val('stock_quantity')
+      ? Number(val('stock_quantity'))
+      : null;
+
+    for (const n of ['active', 'featured', 'personalised']) {
+      p[n] = f.elements[n].checked;
+    }
+
+    const urls = [
+      val('image_url'),
+      val('image_url_2'),
+      val('image_url_3')
+    ];
+
+    const files = [
+      f.elements.photo.files[0],
+      f.elements.photo_2.files[0],
+      f.elements.photo_3.files[0]
+    ];
+
+    for (let i = 0; i < 3; i++) {
+      if (files[i]) {
+        urls[i] = await uploadProductPhoto(files[i]);
+      }
+
+      if (urls[i] &&
+          !/^images\/[\w.-]+$/.test(urls[i]) &&
+          !/^https:\/\//i.test(urls[i])) {
+        throw Error('Use a valid HTTPS image URL.');
+      }
+    }
+
+    p.images = [...new Set(urls.filter(Boolean))];
+
+    p.image_url = p.images[0] || 'images/studio.svg';
+
+    if (id) {
+      check(await db.from('products')
+        .update(p)
+        .eq('id', id)
+        .select('id')
+        .single());
+    } else {
+      check(await db.from('products')
+        .insert({ ...p, id: crypto.randomUUID() })
+        .select('id')
+        .single());
+    }
+
+    f.hidden = true;
+    await refresh();
+    notice('Product saved successfully.');
+  });
+};
+{const list=$('#order-list');list.replaceChildren();for(const o of orders){const a=el('article');a.className='item';const d=el('div');d.append(el('strong',o.customer_name+' · '+money(o.subtotal+o.shipping)),el('p',`${o.customer_phone} · ${o.payment_method} · ${o.payment_status} · ${o.order_status}`),el('p',o.items_text),el('p',o.delivery_details),el('p','Reference: '+(o.payment_reference||'Not supplied')));a.append(d,btn('Edit order',()=>openOrder(o)));list.append(a);}if(!orders.length)list.append(el('p','No WhatsApp orders recorded yet.'));}
 function openOrder(o){editOrder=o?.id||null;const f=$('#order-form');f.reset();$('#order-form-title').textContent=o?'Edit order':'Record order';for(const n of ['customer_name','customer_phone','subtotal','shipping','payment_method','payment_reference','payment_status','order_status','delivery_details','items_text'])if(o)f.elements[n].value=o[n]??'';if(!o){f.elements.subtotal.value=0;f.elements.shipping.value=0;}f.hidden=false;f.scrollIntoView({behavior:'smooth',block:'start'});}
 $('#new-order').onclick=()=>openOrder(null);$('#cancel-order').onclick=()=>{$('#order-form').hidden=true;};
 $('#order-form').onsubmit=e=>{e.preventDefault();const f=e.currentTarget,id=editOrder;task(f.querySelector('[type=submit]'),async()=>{await assertOwner();const d=new FormData(f),p={};for(const n of ['customer_name','customer_phone','payment_method','payment_reference','payment_status','order_status','delivery_details','items_text'])p[n]=String(d.get(n)||'').trim();p.subtotal=Number(d.get('subtotal'));p.shipping=Number(d.get('shipping'));if(p.payment_status==='paid'&&!confirm('Have you verified receipt in your bank or UPI account?'))return;if(id)check(await db.from('layerlab_whatsapp_orders').update(p).eq('id',id).select('id').single());else check(await db.from('layerlab_whatsapp_orders').insert(p).select('id').single());f.hidden=true;await refresh();notice('Order saved.');});};
