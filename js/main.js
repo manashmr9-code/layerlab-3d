@@ -20,7 +20,7 @@
     const controller = new AbortController();
     const timeout = setTimeout(()=>controller.abort(),8000);
     try {
-      const fields='id,storefront_id,name,category,price,old,description,material,colour,dimensions,print_time,image_url,image_alt,featured,personalised,tag';
+      const fields='id,storefront_id,name,category,price,old,description,material,colour,dimensions,print_time,image_url,images,image_alt,featured,personalised,tag';
       const res=await fetch(CONFIG.url+'/rest/v1/products?select='+fields+'&active=eq.true&order=storefront_id.asc.nullslast,id.asc&limit=1000',{headers:{apikey:CONFIG.key},signal:controller.signal,cache:'no-store'});
       if(!res.ok)throw Error('Catalogue request failed: '+res.status);
       const rows=await res.json();
@@ -30,7 +30,8 @@
         oldPrice:p.old>p.price?p.old:0,description:p.description||'',material:p.material||'Confirm with store',
         dimensions:p.dimensions||'Confirm with store',printTime:p.print_time||'Confirm with store',
         image:/^images\/[\w.-]+$/.test(p.image_url||'')||/^https:\/\//i.test(p.image_url||'')?p.image_url:'images/studio.svg',
-        alt:p.image_alt||p.name||'Product concept',featured:!!p.featured,personalised:!!p.personalised,tag:p.tag||'',
+        images: Array.isArray(p.images) ? p.images : [],
+         alt:p.image_alt||p.name||'Product concept',featured:!!p.featured,personalised:!!p.personalised,tag:p.tag||'',
         colors:String(p.colour||'').split(/[,/]/).map(c=>c.trim()).filter(Boolean).filter((c,i,a)=>a.indexOf(c)===i)
       })).map(p=>({...p,colors:p.colors.length?p.colors:['Confirm colour']}));
     } catch(e){
@@ -172,8 +173,58 @@
     else {
       document.title=`${p.name} | LayerLab 3D`;
       [['meta[name="description"]',p.description],['meta[property="og:title"]',document.title],['meta[property="og:description"]',p.description]].forEach(([s,v])=>$(s)?.setAttribute('content',v));
-      detail.innerHTML=`<nav class="breadcrumb" aria-label="Breadcrumb"><a href="index.html">Home</a> / <a href="shop.html">Shop</a> / <span>${escape(p.name)}</span></nav><div class="detail-layout"><div class="detail-image"><img src="${escape(p.image)}" alt="${escape(p.alt)}" width="600" height="600"><span class="image-note">Illustrative product concept</span></div><div class="detail-copy"><p class="eyebrow">${escape(p.category)} · Made to order</p><h1>${escape(p.name)}</h1><p class="detail-price">${money(p.price)} ${p.oldPrice?`<del>${money(p.oldPrice)}</del>`:''}</p><p class="lead">${escape(p.description)}</p><form id="product-form"><fieldset><legend>Colour</legend><div class="swatches">${p.colors.map((c,i)=>`<label class="swatch"><input type="radio" name="color" value="${escape(c)}" ${i===0?'checked':''}><span><i style="background:${colourHex[c]||'#ccc'}"></i>${escape(c)}</span></label>`).join('')}</div></fieldset><div class="quantity-label"><label for="product-qty">Quantity</label><div class="quantity"><button type="button" data-step="-1" aria-label="Decrease quantity">−</button><input id="product-qty" type="number" min="1" max="99" value="1" required><button type="button" data-step="1" aria-label="Increase quantity">+</button></div></div><button class="btn primary wide" type="submit">Add to bag <span>↗</span></button><a class="btn secondary wide" href="cart.html">View bag & checkout</a></form><dl class="specs"><div><dt>Material</dt><dd>${escape(p.material)}</dd></div><div><dt>Dimensions</dt><dd>${escape(p.dimensions)}</dd></div><div><dt>Estimated print time</dt><dd>${escape(p.printTime)}</dd></div></dl><p class="small muted">Concept image and sample specifications. Confirm final finish, dimensions, accessories and availability on WhatsApp before paying.${p.personalised?' Add your custom text in the checkout notes.':''}</p><a class="text-link" href="${escape(whatsapp('Hi LayerLab 3D! I have a question about '+p.name+'.'))}" target="_blank" rel="noopener">Ask about this product ↗</a></div></div>`;
-      $('#product-form').addEventListener('submit',e=>{e.preventDefault();add(p.id,new FormData(e.target).get('color'),$('#product-qty').value);});
+       detail.innerHTML=`<nav class="breadcrumb" aria-label="Breadcrumb"><a href="index.html">Home</a> / <a href="shop.html">Shop</a> / <span>${escape(p.name)}</span></nav><div class="detail-layout"><div class="detail-image"><img src="${escape(p.image)}" alt="${escape(p.alt)}" width="600" height="600"><span class="image-note">Illustrative product concept</span></div><div class="detail-copy"><p class="eyebrow">${escape(p.category)} · Made to order</p><h1>${escape(p.name)}</h1><p class="detail-price">${money(p.price)} ${p.oldPrice?`<del>${money(p.oldPrice)}</del>`:''}</p><p class="lead">${escape(p.description)}</p><form id="product-form"><fieldset><legend>Colour</legend><div class="swatches">${p.colors.map((c,i)=>`<label class="swatch"><input type="radio" name="color" value="${escape(c)}" ${i===0?'checked':''}><span><i style="background:${colourHex[c]||'#ccc'}"></i>${escape(c)}</span></label>`).join('')}</div></fieldset><div class="quantity-label"><label for="product-qty">Quantity</label><div class="quantity"><button type="button" data-step="-1" aria-label="Decrease quantity">−</button><input id="product-qty" type="number" min="1" max="99" value="1" required><button type="button" data-step="1" aria-label="Increase quantity">+</button></div></div><button class="btn primary wide" type="submit">Add to bag <span>↗</span></button><a class="btn secondary wide" href="cart.html">View bag & checkout</a></form><dl class="specs"><div><dt>Material</dt><dd>${escape(p.material)}</dd></div><div><dt>Dimensions</dt><dd>${escape(p.dimensions)}</dd></div><div><dt>Estimated print time</dt><dd>${escape(p.printTime)}</dd></div></dl><p class="small muted">Concept image and sample specifications. Confirm final finish, dimensions, accessories and availability on WhatsApp before paying.${p.personalised?' Add your custom text in the checkout notes.':''}</p><a class="text-link" href="${escape(whatsapp('Hi LayerLab 3D! I have a question about '+p.name+'.'))}" target="_blank" rel="noopener">Ask about this product ↗</a></div></div>`;
+
+const galleryImages = [...new Set(
+  [p.image, ...(p.images || [])]
+)].filter(url =>
+  typeof url === 'string' &&
+  (/^https:\/\//i.test(url) ||
+   /^images\/[\w.-]+$/.test(url))
+);
+
+const mainImage = $('.detail-image img', detail);
+
+if (mainImage && galleryImages.length > 1) {
+  const gallery = document.createElement('div');
+
+  gallery.style.cssText =
+    'display:flex;gap:10px;margin-top:12px;flex-wrap:wrap;';
+
+  galleryImages.forEach((url, i) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.setAttribute('aria-label', `View image ${i + 1}`);
+    button.style.cssText =
+      'padding:3px;border:1px solid #ddd;border-radius:10px;background:white;cursor:pointer;';
+
+    const img = document.createElement('img');
+    img.src = url;
+    img.alt = p.name + ' - Image ' + (i + 1);
+    img.style.cssText =
+      'width:80px;height:80px;object-fit:cover;border-radius:7px;display:block;';
+
+    button.appendChild(img);
+
+    button.onclick = () => {
+      mainImage.src = url;
+      [...gallery.children].forEach(b =>
+        b.style.borderColor = '#ddd'
+      );
+      button.style.borderColor = '#222';
+    };
+
+    gallery.appendChild(button);
+  });
+
+  const imageBox = $('.detail-image', detail);
+  const wrapper = document.createElement('div');
+  wrapper.style.minWidth = '0';
+  imageBox.before(wrapper);
+  wrapper.append(imageBox, gallery);
+}
+
+       $('#product-form').addEventListener('submit',e=>{e.preventDefault();add(p.id,new FormData(e.target).get('color'),$('#product-qty').value);});
       $$('[data-step]',detail).forEach(b=>b.addEventListener('click',()=>{const input=$('#product-qty');input.value=Math.max(1,Math.min(99,(Number(input.value)||1)+Number(b.dataset.step)));}));
       $('#related-products').innerHTML=PRODUCTS.filter(x=>x.id!==p.id&&x.category===p.category).slice(0,4).map(card).join('');
       if(!$('#related-products').children.length) $('#related-section').hidden=true;
