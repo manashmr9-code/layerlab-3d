@@ -247,7 +247,61 @@ const productSchema = {
     }
   }
 };
+// LayerLab 3D merchant information
 
+// Add only verified own-brand product IDs here.
+// Keep '2' only if Lunar Glow Lamp is your own-brand product.
+const ownBrandIds = new Set(['2']);
+
+if (ownBrandIds.has(String(p.id))) {
+  productSchema.brand = {
+    "@type": "Brand",
+    "name": "LayerLab 3D"
+  };
+}
+
+// Made-to-order products currently available to purchase
+productSchema.offers.availability =
+  "https://schema.org/InStock";
+
+productSchema.offers.itemCondition =
+  "https://schema.org/NewCondition";
+
+// Shipping cost for a single-item order
+productSchema.offers.shippingDetails = {
+  "@type": "OfferShippingDetails",
+
+  "shippingRate": {
+    "@type": "MonetaryAmount",
+    "value": Number(p.price) > 999 ? 0 : 99,
+    "currency": "INR"
+  },
+
+  "shippingDestination": {
+    "@type": "DefinedRegion",
+    "addressCountry": "IN"
+  },
+
+  "deliveryTime": {
+    "@type": "ShippingDeliveryTime",
+
+    "handlingTime": {
+      "@type": "QuantitativeValue",
+      "minValue": 2,
+      "maxValue": 4,
+      "unitCode": "DAY"
+    },
+
+    "transitTime": {
+      "@type": "QuantitativeValue",
+      "minValue": 5,
+      "maxValue": 10,
+      "unitCode": "DAY"
+    }
+  }
+};
+
+// End merchant information
 const schemaImages = [...new Set(
   [p.image, ...(Array.isArray(p.images) ? p.images : [])]
 )]
