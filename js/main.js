@@ -173,6 +173,62 @@
     else {
       document.title=`${p.name} | LayerLab 3D`;
       [['meta[name="description"]',p.description],['meta[property="og:title"]',document.title],['meta[property="og:description"]',p.description]].forEach(([s,v])=>$(s)?.setAttribute('content',v));
+       // Dynamic product SEO
+const seoUrl = new URL(
+  'https://layerlab3d.dpdns.org/product.html'
+);
+
+seoUrl.searchParams.set('id', p.id);
+
+const seoDescription = p.description ||
+  `Discover ${p.name} at LayerLab 3D.`;
+
+function setProductMeta(attribute, name, value) {
+  let tag = document.head.querySelector(
+    `meta[${attribute}="${name}"]`
+  );
+
+  if (!tag) {
+    tag = document.createElement('meta');
+    tag.setAttribute(attribute, name);
+    document.head.appendChild(tag);
+  }
+
+  tag.setAttribute('content', value);
+}
+
+setProductMeta('name', 'description', seoDescription);
+setProductMeta('property', 'og:title', document.title);
+setProductMeta('property', 'og:description', seoDescription);
+setProductMeta('property', 'og:url', seoUrl.href);
+setProductMeta('property', 'og:type', 'product');
+
+if (p.image) {
+  try {
+    setProductMeta(
+      'property',
+      'og:image',
+      new URL(p.image, seoUrl.href).href
+    );
+  } catch (error) {
+    console.warn('Invalid product image URL');
+  }
+}
+
+setProductMeta('property', 'og:image:alt', p.name);
+setProductMeta('name', 'twitter:card', 'summary_large_image');
+
+let canonical = document.querySelector('link[rel="canonical"]');
+
+if (!canonical) {
+  canonical = document.createElement('link');
+  canonical.rel = 'canonical';
+  document.head.appendChild(canonical);
+}
+
+canonical.href = seoUrl.href;
+
+// End dynamic product SEO
        detail.innerHTML=`<nav class="breadcrumb" aria-label="Breadcrumb"><a href="index.html">Home</a> / <a href="shop.html">Shop</a> / <span>${escape(p.name)}</span></nav><div class="detail-layout"><div class="detail-image"><img src="${escape(p.image)}" alt="${escape(p.alt)}" width="600" height="600"><span class="image-note">Illustrative product concept</span></div><div class="detail-copy"><p class="eyebrow">${escape(p.category)} · Made to order</p><h1>${escape(p.name)}</h1><p class="detail-price">${money(p.price)} ${p.oldPrice?`<del>${money(p.oldPrice)}</del>`:''}</p><p class="lead">${escape(p.description)}</p><form id="product-form"><fieldset><legend>Colour</legend><div class="swatches">${p.colors.map((c,i)=>`<label class="swatch"><input type="radio" name="color" value="${escape(c)}" ${i===0?'checked':''}><span><i style="background:${colourHex[c]||'#ccc'}"></i>${escape(c)}</span></label>`).join('')}</div></fieldset><div class="quantity-label"><label for="product-qty">Quantity</label><div class="quantity"><button type="button" data-step="-1" aria-label="Decrease quantity">−</button><input id="product-qty" type="number" min="1" max="99" value="1" required><button type="button" data-step="1" aria-label="Increase quantity">+</button></div></div><button class="btn primary wide" type="submit">Add to bag <span>↗</span></button><a class="btn secondary wide" href="cart.html">View bag & checkout</a></form><dl class="specs"><div><dt>Material</dt><dd>${escape(p.material)}</dd></div><div><dt>Dimensions</dt><dd>${escape(p.dimensions)}</dd></div><div><dt>Estimated print time</dt><dd>${escape(p.printTime)}</dd></div></dl><p class="small muted">Concept image and sample specifications. Confirm final finish, dimensions, accessories and availability on WhatsApp before paying.${p.personalised?' Add your custom text in the checkout notes.':''}</p><a class="text-link" href="${escape(whatsapp('Hi LayerLab 3D! I have a question about '+p.name+'.'))}" target="_blank" rel="noopener">Ask about this product ↗</a></div></div>`;
 
 const galleryImages = [...new Set(
