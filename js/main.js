@@ -227,7 +227,57 @@ if (!canonical) {
 }
 
 canonical.href = seoUrl.href;
+// Product structured data
+const productSchema = {
+  "@context": "https://schema.org",
+  "@type": "Product",
+  "name": p.name,
+  "description": seoDescription,
+  "sku": String(p.id),
+  "url": seoUrl.href,
+  "category": p.category,
+  "offers": {
+    "@type": "Offer",
+    "url": seoUrl.href,
+    "priceCurrency": "INR",
+    "price": Number(p.price),
+    "seller": {
+      "@type": "Organization",
+      "name": "LayerLab 3D"
+    }
+  }
+};
 
+const schemaImages = [...new Set(
+  [p.image, ...(Array.isArray(p.images) ? p.images : [])]
+)]
+.filter(img => typeof img === 'string' && img.trim())
+.map(img => {
+  try {
+    const url = new URL(img, seoUrl.href);
+    return url.protocol === 'https:' ? url.href : null;
+  } catch {
+    return null;
+  }
+})
+.filter(Boolean);
+
+if (schemaImages.length) {
+  productSchema.image = schemaImages;
+}
+
+let schemaTag = document.getElementById('product-schema');
+
+if (!schemaTag) {
+  schemaTag = document.createElement('script');
+  schemaTag.id = 'product-schema';
+  schemaTag.type = 'application/ld+json';
+  document.head.appendChild(schemaTag);
+}
+
+schemaTag.textContent = JSON.stringify(productSchema);
+
+// End product structured data
 // End dynamic product SEO
        detail.innerHTML=`<nav class="breadcrumb" aria-label="Breadcrumb"><a href="index.html">Home</a> / <a href="shop.html">Shop</a> / <span>${escape(p.name)}</span></nav><div class="detail-layout"><div class="detail-image"><img src="${escape(p.image)}" alt="${escape(p.alt)}" width="600" height="600"><span class="image-note">Illustrative product concept</span></div><div class="detail-copy"><p class="eyebrow">${escape(p.category)} · Made to order</p><h1>${escape(p.name)}</h1><p class="detail-price">${money(p.price)} ${p.oldPrice?`<del>${money(p.oldPrice)}</del>`:''}</p><p class="lead">${escape(p.description)}</p><form id="product-form"><fieldset><legend>Colour</legend><div class="swatches">${p.colors.map((c,i)=>`<label class="swatch"><input type="radio" name="color" value="${escape(c)}" ${i===0?'checked':''}><span><i style="background:${colourHex[c]||'#ccc'}"></i>${escape(c)}</span></label>`).join('')}</div></fieldset><div class="quantity-label"><label for="product-qty">Quantity</label><div class="quantity"><button type="button" data-step="-1" aria-label="Decrease quantity">−</button><input id="product-qty" type="number" min="1" max="99" value="1" required><button type="button" data-step="1" aria-label="Increase quantity">+</button></div></div><button class="btn primary wide" type="submit">Add to bag <span>↗</span></button><a class="btn secondary wide" href="cart.html">View bag & checkout</a></form><dl class="specs"><div><dt>Material</dt><dd>${escape(p.material)}</dd></div><div><dt>Dimensions</dt><dd>${escape(p.dimensions)}</dd></div><div><dt>Estimated print time</dt><dd>${escape(p.printTime)}</dd></div></dl><p class="small muted">Concept image and sample specifications. Confirm final finish, dimensions, accessories and availability on WhatsApp before paying.${p.personalised?' Add your custom text in the checkout notes.':''}</p><a class="text-link" href="${escape(whatsapp('Hi LayerLab 3D! I have a question about '+p.name+'.'))}" target="_blank" rel="noopener">Ask about this product ↗</a></div></div>`;
 
