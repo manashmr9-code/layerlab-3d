@@ -175,7 +175,7 @@
       [['meta[name="description"]',p.description],['meta[property="og:title"]',document.title],['meta[property="og:description"]',p.description]].forEach(([s,v])=>$(s)?.setAttribute('content',v));
        // Dynamic product SEO
 const seoUrl = new URL(
-  'https://layerlab3d.dpdns.org/product.html'
+  'https://layerlab3d.dpdns.org/product'
 );
 
 seoUrl.searchParams.set('id', p.id);
